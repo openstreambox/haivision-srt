@@ -57,7 +57,9 @@ modified by
 #include <linux/if.h>
 #endif
 
+#include <cerrno>
 #include <cmath>
+#include <cstdlib>
 #include <sstream>
 #include <algorithm>
 #include <iterator>
@@ -88,6 +90,37 @@ using namespace std;
 using namespace srt;
 using namespace srt::sync;
 using namespace srt_logging;
+
+namespace
+{
+// OpenStreamBox: opt-in floor for SRTO_OHEADBW on caller sockets.
+// OSB_SRT_MIN_OHEADBW holds a whole percentage from 5 to 100 (the option's
+// own range). It is read once per process. Unset or empty, every socket keeps
+// the overhead its application configured; a malformed value is reported and
+// ignored.
+int parseMinOverheadBW()
+{
+    const char* env = ::getenv("OSB_SRT_MIN_OHEADBW");
+    if (env == NULL || *env == '\0')
+        return 0;
+
+    char* end = NULL;
+    errno = 0;
+    const long value = ::strtol(env, &end, 10);
+    if (*env < '0' || *env > '9' || errno != 0 || *end != '\0' || value < 5 || value > 100)
+    {
+        LOGC(cnlog.Error, log << "OSB_SRT_MIN_OHEADBW=\"" << env << "\" ignored: expected a whole number from 5 to 100");
+        return 0;
+    }
+    return static_cast<int>(value);
+}
+
+int minOverheadBW()
+{
+    static const int value = parseMinOverheadBW();
+    return value;
+}
+} // namespace
 
 const SRTSOCKET UDT::INVALID_SOCK = srt::CUDT::INVALID_SOCK;
 const int       UDT::ERROR        = srt::CUDT::ERROR;
@@ -434,6 +467,7 @@ void srt::CUDT::construct()
     m_bGroupTsbPd         = false;
     m_bPeerTLPktDrop      = false;
     m_bBufferWasFull      = false;
+    m_bOverheadFloor      = false;
 
     // Will be updated on first send
 #ifdef ENABLE_MAXREXMITBW
@@ -567,6 +601,11 @@ void srt::CUDT::setOpt(SRT_SOCKOPT optName, const void* optval, int optlen)
         LOGC(aclog.Error, log << CONID() << "OPTION: #" << optName << " UNKNOWN");
         throw CUDTException(MJ_NOTSUP, MN_INVAL, 0);
     }
+
+    // A caller under the overhead floor keeps it when the application
+    // changes SRTO_OHEADBW after the connection started.
+    if (optName == SRTO_OHEADBW && m_bOverheadFloor)
+        applyOverheadFloor();
 
     // Post-action, if applicable
     if (IsSet(oflags, SRTO_POST_SPEC) && m_bConnected)
@@ -3723,6 +3762,9 @@ void srt::CUDT::startConnect(const sockaddr_any& serv_addr, int32_t forced_isn)
 
     if (m_bConnecting || m_bConnected)
         throw CUDTException(MJ_NOTSUP, MN_ISCONNECTED, 0);
+
+    if (!m_config.bRendezvous)
+        applyOverheadFloor();
 
     // record peer/server address
     m_PeerAddr = serv_addr;
@@ -7962,6 +8004,37 @@ void srt::CUDT::bstats(CBytePerfMon *perf, bool clear, bool instantaneous)
         perf->byteRcvBuf = 0;
         perf->msRcvBuf   = 0;
     }
+}
+
+void srt::CUDT::applyOverheadFloor()
+{
+    const int minimum = minOverheadBW();
+    if (minimum == 0)
+        return;
+
+    m_bOverheadFloor = true;
+    const int requested = m_config.iOverheadBW;
+    if (requested < minimum)
+        m_config.iOverheadBW = minimum;
+
+#if ENABLE_LOGGING
+    // SRTO_OHEADBW only shapes the pacing rate in the relative mode
+    // (SRTO_MAXBW 0); record which mode this socket is in.
+    const char* mode = m_config.llMaxBW > 0 ? "fixed, overhead unused"
+                     : m_config.llMaxBW < 0 ? "unlimited, overhead unused"
+                     : m_config.llInputBW > 0 ? "relative to SRTO_INPUTBW"
+                     : "relative to the measured input rate";
+    if (requested < minimum)
+    {
+        LOGC(cnlog.Warn, log << CONID() << "OSB_SRT_MIN_OHEADBW=" << minimum << ": overhead raised from " << requested
+                             << "% to " << m_config.iOverheadBW << "%, maxbw " << m_config.llMaxBW << " (" << mode << ")");
+    }
+    else
+    {
+        LOGC(cnlog.Note, log << CONID() << "OSB_SRT_MIN_OHEADBW=" << minimum << ": overhead " << requested
+                             << "% kept, maxbw " << m_config.llMaxBW << " (" << mode << ")");
+    }
+#endif
 }
 
 bool srt::CUDT::updateCC(ETransmissionEvent evt, const EventVariant arg)

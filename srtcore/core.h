@@ -1151,6 +1151,7 @@ private: // Receiving related data
     sync::atomic<int32_t> m_iRcvCurrSeqNo;       // (RCV) Largest received sequence number. RcvQTh, TSBPDTh.
     int32_t m_iRcvCurrPhySeqNo;                  // Same as m_iRcvCurrSeqNo, but physical only (disregarding a filter)
     bool m_bBufferWasFull;                        // Indicate that RX buffer was full last time a ack was sent
+    bool m_bOverheadFloor;                        // OpenStreamBox: caller socket under the OSB_SRT_MIN_OHEADBW floor
     int32_t m_iPeerISN;                          // Initial Sequence Number of the peer side
 
     uint32_t m_uPeerSrtVersion;
@@ -1223,6 +1224,10 @@ private: // Common connection Congestion Control setup
     // for updateCC it's ok to discard the value. This returns false only if
     // the congctl isn't created, and this can be prevented from.
     bool updateCC(ETransmissionEvent, const EventVariant arg);
+
+    // OpenStreamBox: raise this caller socket's SRTO_OHEADBW to the
+    // process-wide floor from OSB_SRT_MIN_OHEADBW, if one is set.
+    void applyOverheadFloor();
 
     // Failure to create the crypter means that an encrypted
     // connection should be rejected if ENFORCEDENCRYPTION is on.
