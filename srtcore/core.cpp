@@ -94,8 +94,10 @@ using namespace srt_logging;
 namespace
 {
 // OpenStreamBox: opt-in floor for SRTO_OHEADBW on caller sockets.
-// OSB_SRT_MIN_OHEADBW holds a whole percentage from 5 to 100 (the option's
-// own range). It is read once per process. Unset or empty, every socket keeps
+// OSB_SRT_MIN_OHEADBW holds a whole percentage from 5 to 1000. Values above
+// 100, the most srt_setsockflag() accepts, are allowed on purpose: when a
+// dead bonded link swallows part of the retransmissions too, 100 % can be
+// too little. It is read once per process. Unset or empty, every socket keeps
 // the overhead its application configured; a malformed value is reported and
 // ignored.
 int parseMinOverheadBW()
@@ -107,9 +109,9 @@ int parseMinOverheadBW()
     char* end = NULL;
     errno = 0;
     const long value = ::strtol(env, &end, 10);
-    if (*env < '0' || *env > '9' || errno != 0 || *end != '\0' || value < 5 || value > 100)
+    if (*env < '0' || *env > '9' || errno != 0 || *end != '\0' || value < 5 || value > 1000)
     {
-        LOGC(cnlog.Error, log << "OSB_SRT_MIN_OHEADBW=\"" << env << "\" ignored: expected a whole number from 5 to 100");
+        LOGC(cnlog.Error, log << "OSB_SRT_MIN_OHEADBW=\"" << env << "\" ignored: expected a whole number from 5 to 1000");
         return 0;
     }
     return static_cast<int>(value);

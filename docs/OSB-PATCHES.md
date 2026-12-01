@@ -8,7 +8,7 @@ exactly like 1.5.7+ceralive.2.
 ## Overhead floor for caller sockets (`OSB_SRT_MIN_OHEADBW`)
 
 **What.** When the environment variable `OSB_SRT_MIN_OHEADBW` holds a whole
-number from 5 to 100, every caller socket in that process uses at least that
+number from 5 to 1000, every caller socket in that process uses at least that
 `SRTO_OHEADBW` percentage. A higher value the application sets is kept. The
 floor is applied when `srt_connect()` starts and again whenever the application
 changes `SRTO_OHEADBW` on that socket later. Listener, accepted and rendezvous
@@ -25,6 +25,12 @@ with a 20 % budget, a few seconds of feed into a dead link turns into lost
 frames. The application may not expose `SRTO_OHEADBW` as a setting, so the
 floor lets an operator raise the retransmission budget without rebuilding the
 application.
+
+**Values above 100.** `srt_setsockflag()` accepts 5 to 100; the floor goes
+further on purpose. While a bonded link is dead but still fed, it also swallows
+part of the retransmissions, so recovering a few seconds of feed can need more
+than the stream rate again. An application that reads such a value back and
+sets it again gets the usual range error.
 
 **Effect and readback.** `srt_getsockflag(SRTO_OHEADBW)` returns the effective
 value. `SRTO_OHEADBW` only shapes pacing in the relative mode, so the log line
