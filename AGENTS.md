@@ -207,6 +207,10 @@ Cross-ref: [`srtla/docs/adr/ADR-002-srt-patch-necessity.md`](../srtla/docs/adr/A
 **No unsanctioned C/C++ feature work here.** Packaging, release automation, and
 documentation changes are in scope when they preserve the runtime ABI contract.
 
+This downstream branch (`osb/release/srt-v1.5.7-ceralive.2-osb1`) carries one sanctioned
+exception, the opt-in `OSB_SRT_MIN_OHEADBW` floor, documented in `docs/OSB-PATCHES.md`. Keep it
+when syncing from CeraLive.
+
 ## COMMON TASKS
 
 Task-routing for the handful of legitimate CeraLive operations on this vendored

@@ -1156,6 +1156,7 @@ private: // Receiving related data
     int32_t m_iRcvCurrPhySeqNo;                  // Same as m_iRcvCurrSeqNo, but physical only (disregarding a filter)
     bool m_bBufferWasFull;                        // Indicate that RX buffer was full last time a ack was sent
     bool m_bOverheadFloor;                        // OpenStreamBox: caller socket under the OSB_SRT_MIN_OHEADBW floor
+    int m_iOverheadBeforeFloor;                   // OpenStreamBox: the application's SRTO_OHEADBW under the floor
     int32_t m_iPeerISN;                          // Initial Sequence Number of the peer side
 
     uint32_t m_uPeerSrtVersion;
@@ -1231,7 +1232,12 @@ private: // Common connection Congestion Control setup
 
     // OpenStreamBox: raise this caller socket's SRTO_OHEADBW to the
     // process-wide floor from OSB_SRT_MIN_OHEADBW, if one is set.
-    void applyOverheadFloor();
+    // app_set: the application has just set SRTO_OHEADBW itself.
+    void applyOverheadFloor(bool app_set);
+    // Restore the application's value when a socket leaves the caller role
+    // (a failed connect followed by listen), so accepted sockets never
+    // inherit the floor.
+    void dropOverheadFloor();
 
     // Failure to create the crypter means that an encrypted
     // connection should be rejected if ENFORCEDENCRYPTION is on.

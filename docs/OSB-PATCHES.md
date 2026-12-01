@@ -12,16 +12,19 @@ build that carries one more patch; it is documented here rather than in
 
 ## Overhead floor for caller sockets (`OSB_SRT_MIN_OHEADBW`)
 
-- **Commits:** `2794bf62` (the floor), `c6c962f0` (range above 100), and the
-  follow-up that caps the range at 200, adds the tests and sets the log levels.
+- **Commits:** `2794bf62` (the floor), `c6c962f0` (range above 100), `49676933`
+  (cap at 200, tests, log levels), `aff08c36` (no-logging build), and the commit
+  that drops the floor when a socket that failed to connect starts listening.
 - **Type:** process-wide environment switch, **default off**. No new socket
   option and no public API change. The library exports its internal C++
-  symbols, so `srt::parseMinOverheadBW(char const*)` and
-  `srt::CUDT::applyOverheadFloor()` are added to the export table; nothing is
+  symbols, so `srt::parseMinOverheadBW(char const*)`,
+  `srt::CUDT::applyOverheadFloor(bool)` and `srt::CUDT::dropOverheadFloor()` are
+  added to the export table; nothing is
   removed or changed, so the ABI stays backward compatible.
 - **Where:** `srtcore/core.cpp` (`srt::parseMinOverheadBW()`, `minOverheadBW()`,
   `CUDT::applyOverheadFloor()`, called from `CUDT::startConnect()` and
-  `CUDT::setOpt()`), `srtcore/core.h`, `test/test_osb_oheadbw.cpp` (parsing and
+  `CUDT::setOpt()`, `CUDT::dropOverheadFloor()` from `CUDT::setListenState()`),
+  `srtcore/core.h`, `test/test_osb_oheadbw.cpp` (parsing and
   default off, in `test-srt`), `test/test_osb_oheadbw_floor.cpp` (the floor, in
   its own program `test-osb-oheadbw`, because the variable is read once per
   process).
@@ -32,7 +35,9 @@ number from 5 to 200, every caller socket in that process uses at least that
 floor is applied when `srt_connect()` starts and again whenever the application
 changes `SRTO_OHEADBW` on that socket later. Listener, accepted and rendezvous
 sockets are not touched; members of a socket group are callers and get the
-floor. The variable is read once per process; an empty or unset variable
+floor. If a connect fails and the application then makes the same socket
+listen, the floor is dropped and the application's value restored, so accepted
+sockets never inherit it. The variable is read once per process; an empty or unset variable
 disables the floor, and a malformed or out-of-range value is logged as an error
 and ignored.
 
@@ -80,4 +85,4 @@ package where the floor is enabled.
 
 | Version | Base | Tag | Debian package | ABI |
 | --- | --- | --- | --- | --- |
-| `1.5.7+ceralive.2+osb1` | `srt-v1.5.7+ceralive.2` (`d487b133`) | none (branch `osb/release/srt-v1.5.7-ceralive.2-osb1`) | `libsrt1.5-ceralive_1.5.7+ceralive.2+osb1_arm64.deb` | backward compatible with 1.5.7+ceralive.2 (two internal symbols added) |
+| `1.5.7+ceralive.2+osb1` | `srt-v1.5.7+ceralive.2` (`d487b133`) | none (branch `osb/release/srt-v1.5.7-ceralive.2-osb1`) | `libsrt1.5-ceralive_1.5.7+ceralive.2+osb1_arm64.deb` (arm64 only) | backward compatible with 1.5.7+ceralive.2 (three internal symbols added) |

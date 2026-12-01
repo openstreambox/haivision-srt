@@ -469,6 +469,7 @@ void srt::CUDT::construct()
     m_bPeerTLPktDrop      = false;
     m_bBufferWasFull      = false;
     m_bOverheadFloor      = false;
+    m_iOverheadBeforeFloor = 0;
 
     // Will be updated on first send
 #ifdef ENABLE_MAXREXMITBW
@@ -606,7 +607,7 @@ void srt::CUDT::setOpt(SRT_SOCKOPT optName, const void* optval, int optlen)
     // A caller under the overhead floor keeps it when the application
     // changes SRTO_OHEADBW after the connection started.
     if (optName == SRTO_OHEADBW && m_bOverheadFloor)
-        applyOverheadFloor();
+        applyOverheadFloor(true);
 
     // Post-action, if applicable
     if (IsSet(oflags, SRTO_POST_SPEC) && m_bConnected)
@@ -1212,6 +1213,13 @@ void srt::CUDT::setListenState()
 
     if (m_bConnecting || m_bConnected)
         throw CUDTException(MJ_NOTSUP, MN_ISCONNECTED, 0);
+
+    {
+        // OpenStreamBox: a socket whose connect failed may listen next;
+        // the caller floor must not reach the sockets it accepts.
+        ScopedLock cg (m_ConnectionLock);
+        dropOverheadFloor();
+    }
 
     // listen can be called more than once
     // If two threads call srt_listen at the same time, only
@@ -3765,7 +3773,7 @@ void srt::CUDT::startConnect(const sockaddr_any& serv_addr, int32_t forced_isn)
         throw CUDTException(MJ_NOTSUP, MN_ISCONNECTED, 0);
 
     if (!m_config.bRendezvous)
-        applyOverheadFloor();
+        applyOverheadFloor(false);
 
     // record peer/server address
     m_PeerAddr = serv_addr;
@@ -8007,21 +8015,23 @@ void srt::CUDT::bstats(CBytePerfMon *perf, bool clear, bool instantaneous)
     }
 }
 
-void srt::CUDT::applyOverheadFloor()
+void srt::CUDT::applyOverheadFloor(bool app_set)
 {
     const int minimum = minOverheadBW();
     if (minimum == 0)
         return;
 
-#if ENABLE_LOGGING
     const bool first = !m_bOverheadFloor;
-#endif
+    // A repeated connect after a failed one finds the floored value in the
+    // config; the application's own value is the one kept from before.
+    if (first || app_set)
+        m_iOverheadBeforeFloor = m_config.iOverheadBW;
     m_bOverheadFloor = true;
-    const int requested = m_config.iOverheadBW;
-    if (requested < minimum)
+    if (m_config.iOverheadBW < minimum)
         m_config.iOverheadBW = minimum;
 
 #if ENABLE_LOGGING
+    const int requested = m_iOverheadBeforeFloor;
     // SRTO_OHEADBW only shapes the pacing rate in the relative mode
     // (SRTO_MAXBW 0); record which mode this socket is in. One warning per
     // socket when the floor raises it at connect; later re-applications and
@@ -8046,6 +8056,17 @@ void srt::CUDT::applyOverheadFloor()
                               << "% kept, maxbw " << m_config.llMaxBW << " (" << mode << ")");
     }
 #endif
+}
+
+void srt::CUDT::dropOverheadFloor()
+{
+    if (!m_bOverheadFloor)
+        return;
+
+    m_config.iOverheadBW = m_iOverheadBeforeFloor;
+    m_bOverheadFloor = false;
+    LOGC(cnlog.Note, log << CONID() << "OSB_SRT_MIN_OHEADBW: socket no longer a caller, overhead back to "
+                         << m_iOverheadBeforeFloor << "%");
 }
 
 bool srt::CUDT::updateCC(ETransmissionEvent evt, const EventVariant arg)

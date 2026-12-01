@@ -115,6 +115,34 @@ TEST(OsbOverheadFloorSet, RendezvousIsNotTouched)
     EXPECT_EQ(getOverhead(peer.ref()), 20);
 }
 
+TEST(OsbOverheadFloorSet, FailedCallerThatListensDropsTheFloor)
+{
+    srt::TestInit srtinit;
+
+    MAKE_UNIQUE_SOCK(sock, "osb floor failed caller", srt_create_socket());
+    setOverhead(sock.ref(), 20);
+    const int timeout_ms = 300;
+    ASSERT_NE(srt_setsockflag(sock.ref(), SRTO_CONNTIMEO, &timeout_ms, sizeof timeout_ms), SRT_ERROR);
+
+    // Bind first so the same port can listen afterwards; nobody answers the connect.
+    srt::sockaddr_any local = srt::CreateAddr("127.0.0.1", 5767, AF_INET);
+    srt::sockaddr_any nobody = srt::CreateAddr("127.0.0.1", 5768, AF_INET);
+    ASSERT_NE(srt_bind(sock.ref(), local.get(), local.size()), SRT_ERROR);
+    EXPECT_EQ(srt_connect(sock.ref(), nobody.get(), nobody.size()), SRT_ERROR);
+    ASSERT_EQ(srt_getsockstate(sock.ref()), SRTS_OPENED) << "a failed blocking connect leaves the socket open";
+
+    ASSERT_NE(srt_listen(sock.ref(), 1), SRT_ERROR);
+    EXPECT_EQ(getOverhead(sock.ref()), 20) << "a listener is not a caller";
+
+    MAKE_UNIQUE_SOCK(caller, "osb floor caller to the former caller", srt_create_socket());
+    std::thread connector([&] { EXPECT_NE(srt_connect(caller.ref(), local.get(), local.size()), SRT_ERROR); });
+    SRTSOCKET accepted = srt_accept(sock.ref(), NULL, NULL);
+    connector.join();
+    ASSERT_NE(accepted, SRT_INVALID_SOCK);
+    EXPECT_EQ(getOverhead(accepted), 20) << "accepted sockets never inherit the floor";
+    srt_close(accepted);
+}
+
 #if ENABLE_BONDING
 TEST(OsbOverheadFloorSet, GroupMembersGetTheFloor)
 {
