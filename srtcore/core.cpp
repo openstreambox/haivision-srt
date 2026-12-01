@@ -8013,7 +8013,9 @@ void srt::CUDT::applyOverheadFloor()
     if (minimum == 0)
         return;
 
+#if ENABLE_LOGGING
     const bool first = !m_bOverheadFloor;
+#endif
     m_bOverheadFloor = true;
     const int requested = m_config.iOverheadBW;
     if (requested < minimum)
