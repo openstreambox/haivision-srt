@@ -91,35 +91,34 @@ using namespace srt;
 using namespace srt::sync;
 using namespace srt_logging;
 
-namespace
-{
 // OpenStreamBox: opt-in floor for SRTO_OHEADBW on caller sockets.
-// OSB_SRT_MIN_OHEADBW holds a whole percentage from 5 to 1000. Values above
-// 100, the most srt_setsockflag() accepts, are allowed on purpose: when a
-// dead bonded link swallows part of the retransmissions too, 100 % can be
-// too little. It is read once per process. Unset or empty, every socket keeps
-// the overhead its application configured; a malformed value is reported and
-// ignored.
-int parseMinOverheadBW()
+// OSB_SRT_MIN_OHEADBW holds a whole percentage from 5 to 200. Values above
+// 100, the most srt_setsockflag() accepts, are allowed on purpose: while a dead
+// bonded link is still fed it swallows part of the retransmissions too, and
+// 100 % measured short there. 200 is the highest value tested. The variable is
+// read once per process. Unset or empty, every socket keeps the overhead its
+// application configured; a malformed value is reported and ignored.
+int srt::parseMinOverheadBW(const char* text)
 {
-    const char* env = ::getenv("OSB_SRT_MIN_OHEADBW");
-    if (env == NULL || *env == '\0')
+    if (text == NULL || *text == '\0')
         return 0;
 
     char* end = NULL;
     errno = 0;
-    const long value = ::strtol(env, &end, 10);
-    if (*env < '0' || *env > '9' || errno != 0 || *end != '\0' || value < 5 || value > 1000)
+    const long value = ::strtol(text, &end, 10);
+    if (*text < '0' || *text > '9' || errno != 0 || *end != '\0' || value < 5 || value > 200)
     {
-        LOGC(cnlog.Error, log << "OSB_SRT_MIN_OHEADBW=\"" << env << "\" ignored: expected a whole number from 5 to 1000");
+        LOGC(cnlog.Error, log << "OSB_SRT_MIN_OHEADBW=\"" << text << "\" ignored: expected a whole number from 5 to 200");
         return 0;
     }
     return static_cast<int>(value);
 }
 
+namespace
+{
 int minOverheadBW()
 {
-    static const int value = parseMinOverheadBW();
+    static const int value = srt::parseMinOverheadBW(::getenv("OSB_SRT_MIN_OHEADBW"));
     return value;
 }
 } // namespace
@@ -8014,6 +8013,7 @@ void srt::CUDT::applyOverheadFloor()
     if (minimum == 0)
         return;
 
+    const bool first = !m_bOverheadFloor;
     m_bOverheadFloor = true;
     const int requested = m_config.iOverheadBW;
     if (requested < minimum)
@@ -8021,20 +8021,27 @@ void srt::CUDT::applyOverheadFloor()
 
 #if ENABLE_LOGGING
     // SRTO_OHEADBW only shapes the pacing rate in the relative mode
-    // (SRTO_MAXBW 0); record which mode this socket is in.
+    // (SRTO_MAXBW 0); record which mode this socket is in. One warning per
+    // socket when the floor raises it at connect; later re-applications and
+    // the no-change case stay below the default log level.
     const char* mode = m_config.llMaxBW > 0 ? "fixed, overhead unused"
                      : m_config.llMaxBW < 0 ? "unlimited, overhead unused"
                      : m_config.llInputBW > 0 ? "relative to SRTO_INPUTBW"
                      : "relative to the measured input rate";
-    if (requested < minimum)
+    if (requested < minimum && first)
     {
         LOGC(cnlog.Warn, log << CONID() << "OSB_SRT_MIN_OHEADBW=" << minimum << ": overhead raised from " << requested
                              << "% to " << m_config.iOverheadBW << "%, maxbw " << m_config.llMaxBW << " (" << mode << ")");
     }
+    else if (requested < minimum)
+    {
+        LOGC(cnlog.Note, log << CONID() << "OSB_SRT_MIN_OHEADBW=" << minimum << ": overhead set to " << requested
+                             << "% kept at " << m_config.iOverheadBW << "%, maxbw " << m_config.llMaxBW << " (" << mode << ")");
+    }
     else
     {
-        LOGC(cnlog.Note, log << CONID() << "OSB_SRT_MIN_OHEADBW=" << minimum << ": overhead " << requested
-                             << "% kept, maxbw " << m_config.llMaxBW << " (" << mode << ")");
+        LOGC(cnlog.Debug, log << CONID() << "OSB_SRT_MIN_OHEADBW=" << minimum << ": overhead " << requested
+                              << "% kept, maxbw " << m_config.llMaxBW << " (" << mode << ")");
     }
 #endif
 }

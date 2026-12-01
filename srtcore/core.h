@@ -285,6 +285,10 @@ struct RateMeasurement
 };
 #endif
 
+// OpenStreamBox: parse an OSB_SRT_MIN_OHEADBW value; 0 = no floor (unset,
+// empty or invalid). Declared here so the unit tests can reach it.
+int parseMinOverheadBW(const char* text);
+
 // XXX REFACTOR: The 'CUDT' class is to be merged with 'CUDTSocket'.
 // There's no reason for separating them, there's no case of having them
 // anyhow managed separately. After this is done, with a small help with

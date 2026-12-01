@@ -1613,6 +1613,15 @@ if (ENABLE_UNITTESTS AND ENABLE_CXX11)
 		${PTHREAD_LIBRARY}
 		)
 
+	# OpenStreamBox: OSB_SRT_MIN_OHEADBW is read once per process, so the
+	# floor's own tests run in a separate program that sets it before main().
+	srt_add_program_dont_install(test-osb-oheadbw test/test_main.cpp test/test_osb_oheadbw_floor.cpp)
+	srt_make_application(test-osb-oheadbw)
+	target_include_directories(test-osb-oheadbw PRIVATE ${SSL_INCLUDE_DIRS} ${GTEST_INCLUDE_DIRS})
+	target_compile_definitions(test-osb-oheadbw PRIVATE "-DSRT_TEST_SYSTEM_NAME=\"${CMAKE_SYSTEM_NAME}\"")
+	target_link_libraries(test-osb-oheadbw ${GTEST_BOTH_LIBRARIES} ${srt_link_library} ${PTHREAD_LIBRARY})
+	add_test(NAME test-osb-oheadbw COMMAND ${CMAKE_BINARY_DIR}/test-osb-oheadbw)
+
 	if (USE_OLD_ADD_METHOD)
 		add_test(
 			NAME	test-srt
